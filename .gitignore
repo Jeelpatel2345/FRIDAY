@@ -1,0 +1,51 @@
+
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+logs/*.log
+data/*.db
+.idea/
+.vscode/
+dist/
+build/
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environment
+.venv/
+venv/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Application logs
+logs/
+*.log
+
+# Local database
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+
+# Database backups
+backups/
+
+# IDE
+.vscode/
+.idea/
+
+# Build
+build/
+dist/
+*.egg-info/

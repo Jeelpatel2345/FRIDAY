@@ -1,0 +1,110 @@
+
+from sqlalchemy import select
+
+from app.memory.database import Database
+from app.memory.models import UserMemory
+
+
+class UserMemoryRepository:
+    """Manage user-approved long-term memories."""
+
+    def __init__(self, database: Database) -> None:
+        self.database = database
+
+    def save(
+        self,
+        memory_key: str,
+        content: str,
+        category: str = "general",
+    ) -> UserMemory:
+        if not isinstance(memory_key, str) or not memory_key.strip():
+            raise ValueError("Memory key cannot be empty.")
+
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Memory content cannot be empty.")
+
+        if not isinstance(category, str) or not category.strip():
+            raise ValueError("Memory category cannot be empty.")
+
+        memory_key = memory_key.strip()
+        content = content.strip()
+        category = category.strip().lower()
+
+        with self.database.session() as session:
+            memory = session.scalar(
+                select(UserMemory).where(
+                    UserMemory.memory_key == memory_key
+                )
+            )
+
+            if memory is None:
+                memory = UserMemory(
+                    memory_key=memory_key,
+                    content=content,
+                    category=category,
+                    source="user",
+                )
+                session.add(memory)
+            else:
+                memory.content = content
+                memory.category = category
+
+            session.flush()
+            session.refresh(memory)
+
+        return memory
+
+    def get(self, memory_key: str) -> UserMemory | None:
+        with self.database.session() as session:
+            return session.scalar(
+                select(UserMemory).where(
+                    UserMemory.memory_key == memory_key
+                )
+            )
+
+    def get_all(self) -> list[UserMemory]:
+        with self.database.session() as session:
+            statement = select(UserMemory).order_by(
+                UserMemory.created_at.asc()
+            )
+            return list(session.scalars(statement).all())
+
+    def search(self, query: str) -> list[UserMemory]:
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("Search query cannot be empty.")
+
+        statement = select(UserMemory).where(
+            UserMemory.content.ilike(f"%{query.strip()}%")
+            | UserMemory.memory_key.ilike(f"%{query.strip()}%")
+        )
+
+        with self.database.session() as session:
+            return list(session.scalars(statement).all())
+
+    def delete(self, memory_key: str) -> bool:
+        with self.database.session() as session:
+            memory = session.scalar(
+                select(UserMemory).where(
+                    UserMemory.memory_key == memory_key
+                )
+            )
+
+            if memory is None:
+                return False
+
+            session.delete(memory)
+            return True
+
+    def clear_all(self) -> int:
+        with self.database.session() as session:
+            memories = list(
+                session.scalars(select(UserMemory)).all()
+            )
+
+            count = len(memories)
+
+            for memory in memories:
+                session.delete(memory)
+
+            return count
+    

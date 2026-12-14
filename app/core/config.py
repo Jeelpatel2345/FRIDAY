@@ -3,10 +3,28 @@ import logging
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.paths import PROJECT_ROOT, get_data_directory
+
+
+def redact_url_credentials(url: str) -> str:
+    """Mask any embedded username or password in a URL for safe display/logging."""
+
+    if not isinstance(url, str) or not url.strip():
+        return ""
+
+    parsed = urlsplit(url.strip())
+    if not parsed.username and not parsed.password:
+        return url.strip()
+
+    host_part = parsed.hostname or ""
+    if parsed.port is not None:
+        host_part = f"{host_part}:{parsed.port}"
+
+    netloc = f"***:***@{host_part}" if host_part else "***:***"
+    return parsed._replace(netloc=netloc).geturl()
 
 
 def default_database_url() -> str:
@@ -248,6 +266,14 @@ class AppConfig(BaseSettings):
         if not 0.0 <= value <= 1.0:
             raise ValueError("VOICE_VOLUME must be between 0.0 and 1.0.")
         return float(value)
+
+    @model_validator(mode="after")
+    def enforce_production_safety(self) -> "AppConfig":
+        """Ensure debug mode is disabled in production environments."""
+
+        if self.APP_ENV == "production" and self.APP_DEBUG:
+            object.__setattr__(self, "APP_DEBUG", False)
+        return self
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",

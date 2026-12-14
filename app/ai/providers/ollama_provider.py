@@ -3,6 +3,7 @@ import json
 import math
 import socket
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from app.ai.providers.base import AIProvider
@@ -23,6 +24,17 @@ class OllamaProvider(AIProvider):
 
         if not isinstance(base_url, str) or not base_url.strip():
             raise ValueError("Ollama base URL is required.")
+
+        parsed_url = urlsplit(base_url.strip())
+        if (
+            parsed_url.scheme not in {"http", "https"}
+            or not parsed_url.netloc
+            or parsed_url.username
+            or parsed_url.password
+        ):
+            raise ValueError(
+                "Ollama base URL must be a valid HTTP or HTTPS URL."
+            )
 
         if (
             isinstance(timeout, bool)

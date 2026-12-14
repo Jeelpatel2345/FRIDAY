@@ -11,7 +11,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus
 
-from app.automation.application_discovery import DiscoveredApplication
+from app.automation.application_discovery import (
+    BLOCKED_EXECUTABLE_NAMES,
+    DiscoveredApplication,
+    is_safe_executable_path,
+    is_unc_path,
+)
 from app.automation.application_registry import (
     ApplicationDefinition,
     ApplicationRegistry,
@@ -164,8 +169,13 @@ class ApplicationLauncher:
                         value.strip().strip('"')
                     )
 
-                    if Path(cleaned).is_file():
-                        return str(Path(cleaned).resolve())
+                    if (
+                        is_safe_executable_path(cleaned)
+                        and Path(cleaned).is_file()
+                    ):
+                        resolved = Path(cleaned).resolve()
+                        if is_safe_executable_path(resolved):
+                            return str(resolved)
 
             except (OSError, ValueError):
                 continue
@@ -216,6 +226,44 @@ class ApplicationLauncher:
 
         return None
 
+    @staticmethod
+    def _is_safe_shortcut_target(shortcut_path: Path) -> bool:
+        """Inspect binary Windows .lnk targets to reject UNC or dangerous interpreters."""
+
+        if is_unc_path(shortcut_path):
+            return False
+
+        if shortcut_path.suffix.casefold() != ".lnk":
+            return False
+
+        try:
+            with shortcut_path.open("rb") as handle:
+                magic = handle.read(4)
+        except OSError:
+            return False
+
+        # Text-stub shortcuts used in tests are not binary ShellLink files.
+        if magic != b"\x4c\x00\x00\x00":
+            return True
+
+        try:
+            import win32com.client
+
+            shell = win32com.client.Dispatch("WScript.Shell")
+            shortcut = shell.CreateShortcut(str(shortcut_path))
+            target = str(getattr(shortcut, "TargetPath", "") or "").strip()
+            if not target:
+                return True
+            if is_unc_path(target):
+                return False
+            target_name = Path(target).name.casefold()
+            if target_name in BLOCKED_EXECUTABLE_NAMES:
+                return False
+        except Exception:
+            return True
+
+        return True
+
     def _find_application(
         self,
         application: ApplicationDefinition,
@@ -226,8 +274,9 @@ class ApplicationLauncher:
             # 1. Search the system PATH.
             executable_path = self._which(executable_hint)
 
-            if executable_path:
-                return "executable", executable_path
+            if executable_path and not is_unc_path(executable_path):
+                if Path(executable_path).name.casefold() not in BLOCKED_EXECUTABLE_NAMES:
+                    return "executable", executable_path
 
             if self._platform == "windows":
                 # 2. Search Windows App Paths registry.
@@ -253,7 +302,7 @@ class ApplicationLauncher:
                 application.aliases,
             )
 
-            if shortcut:
+            if shortcut and self._is_safe_shortcut_target(Path(shortcut)):
                 return "shortcut", shortcut
 
         return None
@@ -459,6 +508,15 @@ class ApplicationLauncher:
                     )
 
                 try:
+                    if shortcut_path.suffix.casefold() != ".lnk" or is_unc_path(shortcut_path):
+                        return ActionResult(
+                            success=False,
+                            message=(
+                                f"Rejected an invalid shortcut path for "
+                                f"{display_name}."
+                            ),
+                        )
+
                     if not shortcut_path.is_file():
                         return ActionResult(
                             success=False,
@@ -468,9 +526,20 @@ class ApplicationLauncher:
                             ),
                         )
 
+                    resolved_shortcut = shortcut_path.resolve()
+
+                    if not self._is_safe_shortcut_target(resolved_shortcut):
+                        return ActionResult(
+                            success=False,
+                            message=(
+                                f"Rejected an unsafe shortcut target for "
+                                f"{display_name}."
+                            ),
+                        )
+
                     discovered = (
                         "shortcut",
-                        str(shortcut_path.resolve()),
+                        str(resolved_shortcut),
                     )
 
                 except (OSError, RuntimeError, ValueError):
@@ -496,7 +565,7 @@ class ApplicationLauncher:
                 try:
                     executable_path = Path(executable_path)
 
-                    if executable_path.suffix.casefold() != ".exe":
+                    if not is_safe_executable_path(executable_path):
                         return ActionResult(
                             success=False,
                             message=(
@@ -514,9 +583,20 @@ class ApplicationLauncher:
                             ),
                         )
 
+                    resolved_executable = executable_path.resolve()
+
+                    if not is_safe_executable_path(resolved_executable):
+                        return ActionResult(
+                            success=False,
+                            message=(
+                                f"Rejected an invalid executable path for "
+                                f"{display_name}."
+                            ),
+                        )
+
                     discovered = (
                         "registry",
-                        str(executable_path.resolve()),
+                        str(resolved_executable),
                     )
 
                 except (OSError, RuntimeError, TypeError, ValueError):

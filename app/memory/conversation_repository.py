@@ -238,15 +238,21 @@ class ConversationRepository:
         if limit < 1:
             raise ValueError("Search limit must be positive.")
 
-        search_pattern = f"%{query.strip()}%"
+        escaped = (
+            query.strip()
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        search_pattern = f"%{escaped}%"
 
         with self.database.session() as session:
             statement = (
                 select(Conversation)
                 .where(
-                    Conversation.title.ilike(search_pattern)
+                    Conversation.title.ilike(search_pattern, escape="\\")
                     | Conversation.messages.any(
-                        Message.content.ilike(search_pattern)
+                        Message.content.ilike(search_pattern, escape="\\")
                     )
                 )
                 .order_by(desc(Conversation.updated_at))
@@ -268,12 +274,18 @@ class ConversationRepository:
         if limit < 1:
             raise ValueError("Search limit must be positive.")
 
-        search_pattern = f"%{query.strip()}%"
+        escaped = (
+            query.strip()
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        search_pattern = f"%{escaped}%"
 
         with self.database.session() as session:
             statement = (
                 select(Message)
-                .where(Message.content.ilike(search_pattern))
+                .where(Message.content.ilike(search_pattern, escape="\\"))
                 .order_by(desc(Message.created_at))
                 .limit(limit)
             )

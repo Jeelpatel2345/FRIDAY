@@ -81,7 +81,12 @@ class Database:
                 "A file-backed SQLite database is required."
             )
 
-        backup_path = Path(destination).expanduser().resolve()
+        if not isinstance(destination, str) or not destination.strip():
+            raise DatabaseError(
+                "A valid backup destination path is required."
+            )
+
+        backup_path = Path(destination.strip()).expanduser().resolve()
 
         if backup_path == Path(source_path).resolve():
             raise DatabaseError(

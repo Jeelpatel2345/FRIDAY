@@ -47,6 +47,16 @@ class WebsiteLauncher:
 
         url = url.strip()
 
+        if (
+            len(url) > 2048
+            or "\\" in url
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in url)
+        ):
+            return ActionResult(
+                success=False,
+                message="Only valid HTTPS website URLs are allowed.",
+            )
+
         try:
             parsed = urlsplit(url)
             hostname = parsed.hostname
@@ -54,6 +64,7 @@ class WebsiteLauncher:
             if (
                 parsed.scheme != "https"
                 or not hostname
+                or "@" in parsed.netloc
                 or parsed.username
                 or parsed.password
                 or parsed.port not in (None, 443)
@@ -63,7 +74,8 @@ class WebsiteLauncher:
                     message="Only valid HTTPS website URLs are allowed.",
                 )
 
-            if hostname.lower() not in self.APPROVED_HOSTS:
+            normalized_host = hostname.rstrip(".").lower()
+            if normalized_host not in self.APPROVED_HOSTS:
                 return ActionResult(
                     success=False,
                     message="This website is not approved by FRIDAY.",

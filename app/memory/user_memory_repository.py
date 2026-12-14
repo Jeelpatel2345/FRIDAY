@@ -87,9 +87,17 @@ class UserMemoryRepository:
         if not isinstance(query, str) or not query.strip():
             raise ValueError("Search query cannot be empty.")
 
+        escaped = (
+            query.strip()
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        pattern = f"%{escaped}%"
+
         statement = select(UserMemory).where(
-            UserMemory.content.ilike(f"%{query.strip()}%")
-            | UserMemory.memory_key.ilike(f"%{query.strip()}%")
+            UserMemory.content.ilike(pattern, escape="\\")
+            | UserMemory.memory_key.ilike(pattern, escape="\\")
         )
 
         with self.database.session() as session:

@@ -18,7 +18,7 @@ class MemoryExtractor:
         # Authentication credentials
         re.compile(
             r"\b(password|passwd|passphrase|otp|one[- ]time password|"
-            r"cvv|cvc|security pin)\b",
+            r"cvv|cvc|security pin|atm pin|upi pin|mpin|pin code)\b",
             re.IGNORECASE,
         ),
         re.compile(
@@ -27,6 +27,8 @@ class MemoryExtractor:
             re.IGNORECASE,
         ),
         re.compile(r"\bbearer\s+[A-Za-z0-9._~+/=-]+", re.IGNORECASE),
+        re.compile(r"\b(?:sk-(?:proj-)?[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16})\b"),
+        re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"),
 
         # Financial information
         re.compile(
@@ -202,9 +204,9 @@ Return no more than five candidates.
         ):
             return None
 
-        memory_key = memory_key.strip()
-        content = content.strip()
-        category = category.strip().lower()
+        memory_key = " ".join(memory_key.split())
+        content = " ".join(content.split())
+        category = " ".join(category.split()).lower()
 
         if not memory_key or not content or not category:
             return None

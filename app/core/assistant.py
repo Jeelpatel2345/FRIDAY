@@ -92,7 +92,7 @@ class FridayAssistant:
         user_message: str,
         system_prompt: str | None = None,
     ) -> str:
-        self._validate_request(user_message)
+        self._validate_request(user_message, require_ai=False)
 
         clean_message = user_message.strip()
 
@@ -122,6 +122,11 @@ class FridayAssistant:
                         action_result.message
                     )
 
+            if self.ai_provider is None:
+                raise RuntimeError(
+                    "AI is not configured. Configure an AI provider first."
+                )
+
             # Continue with normal AI conversation.
             if self.conversation_manager is None:
                 prompt = clean_message
@@ -133,6 +138,16 @@ class FridayAssistant:
                 prompt=prompt,
                 system_prompt=system_prompt,
             )
+
+        except RuntimeError as exc:
+            if "AI is not configured" in str(exc):
+                raise
+            logger.exception("FRIDAY failed to process the request.")
+
+            raise RuntimeError(
+                "FRIDAY couldn't generate a response. "
+                "Please check the application logs."
+            ) from exc
 
         except Exception as exc:
             logger.exception("FRIDAY failed to process the request.")
@@ -187,7 +202,12 @@ class FridayAssistant:
                 "Please check your AI configuration and connection."
             ) from exc
 
-    def _validate_request(self, user_message: str) -> None:
+    def _validate_request(
+        self,
+        user_message: str,
+        *,
+        require_ai: bool = True,
+    ) -> None:
         if not self.is_running:
             raise RuntimeError(
                 "FRIDAY must be running before it can respond."
@@ -196,7 +216,7 @@ class FridayAssistant:
         if not isinstance(user_message, str) or not user_message.strip():
             raise ValueError("Message cannot be empty.")
 
-        if self.ai_provider is None:
+        if require_ai and self.ai_provider is None:
             raise RuntimeError(
                 "AI is not configured. Configure an AI provider first."
             )

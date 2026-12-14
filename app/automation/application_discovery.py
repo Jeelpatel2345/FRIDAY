@@ -7,6 +7,46 @@ from pathlib import Path
 import os
 
 
+BLOCKED_EXECUTABLE_NAMES: frozenset[str] = frozenset({
+    "cmd.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "wscript.exe",
+    "cscript.exe",
+    "mshta.exe",
+    "rundll32.exe",
+    "regsvr32.exe",
+    "msiexec.exe",
+    "bitsadmin.exe",
+    "certutil.exe",
+    "schtasks.exe",
+    "reg.exe",
+    "wmic.exe",
+    "bash.exe",
+    "wsl.exe",
+})
+
+
+def is_unc_path(path_value: str | Path) -> bool:
+    """Return True when a path refers to a UNC network share."""
+
+    raw = str(path_value).strip()
+    return raw.startswith("\\\\") or raw.startswith("//")
+
+
+def is_safe_executable_path(path_value: str | Path) -> bool:
+    """Validate that an executable path is local, .exe, and not a blocked interpreter."""
+
+    if is_unc_path(path_value):
+        return False
+
+    path = Path(path_value)
+    if path.suffix.casefold() != ".exe":
+        return False
+
+    return path.name.casefold() not in BLOCKED_EXECUTABLE_NAMES
+
+
 RegistryEntry = Mapping[str, object]
 RegistryProvider = Callable[[], Iterable[RegistryEntry]]
 
@@ -213,15 +253,22 @@ class WindowsApplicationDiscovery:
         executable = os.path.expandvars(executable)
 
         try:
+            if is_unc_path(executable):
+                return None
+
             path = Path(executable).expanduser()
 
-            if path.suffix.casefold() != ".exe":
+            if not is_safe_executable_path(path):
                 return None
 
             if not path.is_file():
                 return None
 
-            return path.resolve()
+            resolved = path.resolve()
+            if not is_safe_executable_path(resolved):
+                return None
+
+            return resolved
 
         except (OSError, RuntimeError, ValueError):
             return None

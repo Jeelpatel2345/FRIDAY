@@ -6,6 +6,14 @@ from typing import Any
 
 from PySide6.QtCore import QThread, Signal
 
+from app.core.error_handle import handle_exception
+
+
+def _safe_worker_error(exc: Exception, context: str) -> str:
+    if isinstance(exc, (ValueError, RuntimeError)):
+        return str(exc)
+    return handle_exception(exc, context)
+
 
 class TextInteractionWorker(QThread):
     """Process a typed user request off the Qt UI thread and optionally speak it."""
@@ -61,7 +69,7 @@ class TextInteractionWorker(QThread):
                 finally:
                     self.speaking_finished.emit()
         except Exception as exc:
-            self.error_occurred.emit(str(exc))
+            self.error_occurred.emit(_safe_worker_error(exc, "Text interaction"))
 
 
 class VoiceInteractionWorker(QThread):
@@ -165,7 +173,7 @@ class VoiceInteractionWorker(QThread):
                 time.sleep(0.25)
 
         except Exception as exc:
-            self.error_occurred.emit(str(exc))
+            self.error_occurred.emit(_safe_worker_error(exc, "Voice interaction"))
 
 
 class TestVoiceWorker(QThread):
@@ -199,4 +207,4 @@ class TestVoiceWorker(QThread):
             )
             self.finished_ok.emit()
         except Exception as exc:
-            self.error_occurred.emit(str(exc))
+            self.error_occurred.emit(_safe_worker_error(exc, "Voice test"))

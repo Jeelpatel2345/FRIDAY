@@ -73,6 +73,26 @@ class NaturalLanguageCommandRouter:
         "search ",
     )
 
+    BLOCKED_APP_TARGETS: frozenset[str] = frozenset({
+        "cmd",
+        "cmd.exe",
+        "command prompt",
+        "powershell",
+        "powershell.exe",
+        "windows powershell",
+        "pwsh",
+        "pwsh.exe",
+        "wscript",
+        "cscript",
+        "mshta",
+        "rundll32",
+        "regsvr32",
+        "regedit",
+        "registry editor",
+        "diskpart",
+        "taskkill",
+    })
+
     def __init__(
         self,
         application_registry: ApplicationRegistry,
@@ -156,6 +176,7 @@ class NaturalLanguageCommandRouter:
         if not isinstance(message, str):
             return None
 
+        raw_message = message.strip()
         normalized = self._normalize(message)
         normalized = self._remove_leading_fillers(normalized)
 
@@ -173,6 +194,9 @@ class NaturalLanguageCommandRouter:
             prefix = f"{verb} "
 
             if normalized.startswith(prefix):
+                if any(token in raw_message for token in ("&&", "||", ";", "|", "`", "$(", "<", ">")):
+                    return None
+
                 target = normalized[len(prefix):]
                 target = self._clean_target(target)
 
@@ -240,6 +264,9 @@ class NaturalLanguageCommandRouter:
 
         # Other application names use the hybrid application launcher.
         if command_type == "open":
+            if target.casefold() in self.BLOCKED_APP_TARGETS:
+                return None
+
             application = self._application_registry.resolve(target)
 
             app_id = (

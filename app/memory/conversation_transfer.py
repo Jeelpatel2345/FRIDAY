@@ -12,6 +12,7 @@ class ConversationTransfer:
     FORMAT_VERSION = 1
     MAX_FILE_SIZE = 10 * 1024 * 1024
     MAX_MESSAGES = 10000
+    MAX_MESSAGE_LENGTH = 100000
     MAX_TITLE_LENGTH = 200
     ALLOWED_ROLES = {"user", "assistant", "system"}
 
@@ -54,7 +55,10 @@ class ConversationTransfer:
         if len(serialized_data.encode("utf-8")) > self.MAX_FILE_SIZE:
             raise ValueError("Export file exceeds the 10 MB limit.")
 
-        destination_path = Path(destination).expanduser().resolve()
+        if not isinstance(destination, (str, Path)) or not str(destination).strip():
+            raise ValueError("A valid export file path is required.")
+
+        destination_path = Path(str(destination).strip()).expanduser().resolve()
 
         if destination_path.suffix.lower() != ".json":
             raise ValueError("Conversation exports must use a .json file.")
@@ -81,7 +85,10 @@ class ConversationTransfer:
         self,
         source: str | Path,
     ):
-        source_path = Path(source).expanduser().resolve()
+        if not isinstance(source, (str, Path)) or not str(source).strip():
+            raise ValueError("A valid import file path is required.")
+
+        source_path = Path(str(source).strip()).expanduser().resolve()
 
         if not source_path.is_file():
             raise FileNotFoundError("Conversation file does not exist.")
@@ -163,3 +170,6 @@ class ConversationTransfer:
 
             if not isinstance(content, str) or not content.strip():
                 raise ValueError("Message content cannot be empty.")
+
+            if len(content) > self.MAX_MESSAGE_LENGTH:
+                raise ValueError("Message content exceeds maximum allowed length.")

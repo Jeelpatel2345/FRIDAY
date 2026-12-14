@@ -42,6 +42,7 @@ from app.voice.audio_capture import AudioCapture
 from app.voice.setup import create_configured_voice_providers
 from app.voice.speech_to_text import SpeechToTextService
 
+from app.memory.memory_extractor import MemoryExtractor
 
 class FridayApplication:
     """Main application bootstrap and service composition."""
@@ -88,6 +89,15 @@ class FridayApplication:
         # AI provider and main assistant
         # --------------------------------------------------
         self.ai_provider = initialize_ai_provider(settings)
+        
+        self.memory_extractor = (
+            MemoryExtractor(
+                ai_provider=self.ai_provider,
+                memory_repository=self.user_memory_repository,
+            )
+            if self.ai_provider is not None
+            else None
+        )
 
         # --------------------------------------------------
         # Shared application catalogue and automation
@@ -143,6 +153,7 @@ class FridayApplication:
             user_memory_repository=self.user_memory_repository,
             command_router=self.command_router,
             command_executor=self.command_executor,
+            memory_extractor=self.memory_extractor,
         )
         # --------------------------------------------------
         # Voice assistant services

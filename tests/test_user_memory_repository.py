@@ -52,6 +52,69 @@ def test_get_all_memories(memory_repository):
     assert len(memories) == 2
 
 
+def test_memory_defaults_to_user_source(memory_repository):
+    memory = memory_repository.save("name", "My name is Jeel")
+
+    assert memory.source == "user"
+
+
+def test_save_automatic_memory(memory_repository):
+    memory = memory_repository.save(
+        "favorite_language",
+        "Python",
+        category="preference",
+        source="automatic",
+    )
+
+    assert memory.source == "automatic"
+    assert memory.category == "preference"
+
+
+def test_automatic_memory_does_not_overwrite_user_memory(
+    memory_repository,
+):
+    memory_repository.save(
+        "name",
+        "My name is Jeel",
+        source="user",
+    )
+
+    memory = memory_repository.save(
+        "name",
+        "My name is another person",
+        source="automatic",
+    )
+
+    assert memory.content == "My name is Jeel"
+    assert memory.source == "user"
+
+
+def test_user_memory_can_replace_automatic_memory(memory_repository):
+    memory_repository.save(
+        "favorite_language",
+        "Java",
+        source="automatic",
+    )
+
+    memory = memory_repository.save(
+        "favorite_language",
+        "Python",
+        source="user",
+    )
+
+    assert memory.content == "Python"
+    assert memory.source == "user"
+
+
+def test_save_rejects_invalid_memory_source(memory_repository):
+    with pytest.raises(ValueError):
+        memory_repository.save(
+            "name",
+            "Jeel",
+            source="unknown",
+        )
+
+
 def test_search_memory_by_content(memory_repository):
     memory_repository.save(
         "project",

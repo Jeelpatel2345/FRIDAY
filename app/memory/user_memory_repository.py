@@ -6,7 +6,9 @@ from app.memory.models import UserMemory
 
 
 class UserMemoryRepository:
-    """Manage user-approved long-term memories."""
+    """Manage user-approved and automatically learned long-term memories."""
+
+    ALLOWED_SOURCES = {"user", "automatic"}
 
     def __init__(self, database: Database) -> None:
         self.database = database
@@ -16,6 +18,8 @@ class UserMemoryRepository:
         memory_key: str,
         content: str,
         category: str = "general",
+        *,
+        source: str = "user",
     ) -> UserMemory:
         if not isinstance(memory_key, str) or not memory_key.strip():
             raise ValueError("Memory key cannot be empty.")
@@ -26,9 +30,13 @@ class UserMemoryRepository:
         if not isinstance(category, str) or not category.strip():
             raise ValueError("Memory category cannot be empty.")
 
+        if not isinstance(source, str) or source.strip().lower() not in self.ALLOWED_SOURCES:
+            raise ValueError("Memory source must be 'user' or 'automatic'.")
+
         memory_key = memory_key.strip()
         content = content.strip()
         category = category.strip().lower()
+        source = source.strip().lower()
 
         with self.database.session() as session:
             memory = session.scalar(
@@ -42,12 +50,18 @@ class UserMemoryRepository:
                     memory_key=memory_key,
                     content=content,
                     category=category,
-                    source="user",
+                    source=source,
                 )
                 session.add(memory)
+
+            elif memory.source == "user" and source == "automatic":
+                # Automatic learning must not overwrite user-approved memory.
+                pass
+
             else:
                 memory.content = content
                 memory.category = category
+                memory.source = source
 
             session.flush()
             session.refresh(memory)
@@ -107,4 +121,3 @@ class UserMemoryRepository:
                 session.delete(memory)
 
             return count
-    

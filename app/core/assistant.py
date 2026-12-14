@@ -1,11 +1,19 @@
 
 from app.automation.command_router import NaturalLanguageCommandRouter
 from app.automation.executor import CommandExecutor
+
 from app.ai.providers.base import AIProvider
 from app.ai.conversation_manager import ConversationManager
+from app.ai.prompts import (
+    build_personalized_system_prompt,
+    build_system_prompt,
+)
+
 from app.core.config import settings
-from app.ai.prompts import build_personalized_system_prompt, build_system_prompt
+
+from app.memory.memory_extractor import MemoryExtractor
 from app.memory.user_memory_repository import UserMemoryRepository
+
 from app.utils.logger import logger
 
 
@@ -19,17 +27,20 @@ class FridayAssistant:
         user_memory_repository: UserMemoryRepository | None = None,
         command_router: NaturalLanguageCommandRouter | None = None,
         command_executor: CommandExecutor | None = None,
+        memory_extractor: MemoryExtractor | None = None,
     ) -> None:
         self.name = settings.APP_NAME
         self.persona = "Personal Assistant"
         self.tone = "Friendly"
         self.language = settings.VOICE_LANGUAGE
         self.is_running = False
+
         self.ai_provider = ai_provider
         self.conversation_manager = conversation_manager
         self.user_memory_repository = user_memory_repository
         self.command_router = command_router
         self.command_executor = command_executor
+        self.memory_extractor = memory_extractor
 
         logger.info("%s assistant initialized.", self.name)
 
@@ -42,12 +53,16 @@ class FridayAssistant:
         language: str | None = None,
     ) -> None:
         """Update assistant identity, persona, tone, and language preferences."""
+
         if isinstance(name, str) and name.strip():
             self.name = name.strip()
+
         if isinstance(persona, str) and persona.strip():
             self.persona = persona.strip()
+
         if isinstance(tone, str) and tone.strip():
             self.tone = tone.strip()
+
         if isinstance(language, str) and language.strip():
             self.language = language.strip()
 
@@ -62,6 +77,7 @@ class FridayAssistant:
                 self.conversation_manager.start_conversation()
 
         logger.info("%s assistant started.", self.name)
+
         return f"Hello! I am {self.name}. How can I help you?"
 
     def stop(self) -> None:
@@ -106,8 +122,7 @@ class FridayAssistant:
                         action_result.message
                     )
 
-            # Continue with normal AI conversation when no
-            # automation command matches.
+            # Continue with normal AI conversation.
             if self.conversation_manager is None:
                 prompt = clean_message
             else:
@@ -121,6 +136,7 @@ class FridayAssistant:
 
         except Exception as exc:
             logger.exception("FRIDAY failed to process the request.")
+
             raise RuntimeError(
                 "FRIDAY couldn't generate a response. "
                 "Please check the application logs."
@@ -165,6 +181,7 @@ class FridayAssistant:
 
         except Exception as exc:
             logger.exception("FRIDAY failed to retry the last response.")
+
             raise RuntimeError(
                 "FRIDAY couldn't retry the response. "
                 "Please check your AI configuration and connection."
@@ -185,7 +202,7 @@ class FridayAssistant:
             )
 
     def _build_memory_context(self) -> str:
-        """Retrieve a limited amount of user-approved memory."""
+        """Retrieve a limited amount of existing long-term memory."""
 
         if self.user_memory_repository is None:
             return ""
@@ -197,6 +214,7 @@ class FridayAssistant:
 
         selected = []
         total_characters = 0
+
         max_memories = 20
         max_characters = 6000
 
@@ -242,15 +260,48 @@ class FridayAssistant:
 
         return clean_response
 
+    def _learn_from_conversation(self) -> None:
+        """Extract useful memories without interrupting the conversation."""
+
+        if (
+            self.memory_extractor is None
+            or self.conversation_manager is None
+        ):
+            return
+
+        try:
+            context = self.conversation_manager.get_context()
+
+            if not context:
+                return
+
+            conversation_text = "\n".join(
+                f"{message['role'].upper()}: {message['content']}"
+                for message in context
+            )
+
+            self.memory_extractor.extract(conversation_text)
+
+            logger.info("Automatic memory extraction completed.")
+
+        except Exception:
+            logger.exception(
+                "Automatic memory extraction failed. "
+                "The conversation response will remain unaffected."
+            )
+
     def _generate_and_save_response(
         self,
         prompt: str,
         system_prompt: str | None = None,
     ) -> str:
+        """Generate an AI response, save it, and trigger memory learning."""
+
         memory_context = self._build_memory_context()
 
         if system_prompt is not None:
             final_system_prompt = build_system_prompt(system_prompt)
+
         elif (
             self.name != "FRIDAY"
             or self.persona != "Personal Assistant"
@@ -263,6 +314,7 @@ class FridayAssistant:
                 tone=self.tone,
                 language=self.language,
             )
+
         else:
             final_system_prompt = build_system_prompt(None)
 
@@ -290,6 +342,10 @@ class FridayAssistant:
             )
 
         logger.info("AI response generated successfully.")
+
+        # Memory extraction happens after the response is saved.
+        self._learn_from_conversation()
+
         return clean_response
 
     @staticmethod
@@ -302,10 +358,25 @@ class FridayAssistant:
         )
 
         return (
-            "Use the following conversation history to understand the context. "
-            "Respond naturally to the latest user message.\n\n"
+            "You are continuing an ongoing conversation with the user.\n\n"
+            "CONVERSATION UNDERSTANDING RULES:\n"
+            "- Read the complete conversation history before responding.\n"
+            "- Treat the latest user message as the main request.\n"
+            "- Understand follow-up questions using relevant earlier messages.\n"
+            "- Resolve references such as 'it', 'that', 'the first one', "
+            "and 'the previous answer' from the conversation history.\n"
+            "- When the user asks for more detail, expand on the relevant "
+            "previous answer instead of starting an unrelated explanation.\n"
+            "- When the user asks for an example, give an example of the "
+            "concept currently being discussed.\n"
+            "- When the user changes the subject, follow the new subject.\n"
+            "- Do not invent missing conversation details. Ask a brief "
+            "clarifying question when the reference is genuinely unclear.\n"
+            "- Avoid repeating information unnecessarily.\n"
+            "- Keep the response natural and consistent with your personality.\n\n"
+            "CONVERSATION HISTORY:\n"
             f"{conversation}\n\n"
-            "FRIDAY:"
+            "Respond to the latest user message as FRIDAY:"
         )
 
     def get_status(self) -> dict:
@@ -316,6 +387,7 @@ class FridayAssistant:
             "ai_enabled": self.ai_provider is not None,
             "conversation_enabled": self.conversation_manager is not None,
             "memory_enabled": self.user_memory_repository is not None,
+            "automatic_memory_enabled": self.memory_extractor is not None,
             "automation_enabled": (
                 self.command_router is not None
                 and self.command_executor is not None
